@@ -60,12 +60,16 @@ jobs:
       - name: Build kernel (Image.gz-dtb)
         run: |
           cd kernel
+          # DTC_FLAGS=-f: the in-tree DTC errors out on sdm845-v2-qvr-evt.dtb
+          # (dangling pinctrl phandle refs ts_int_active/ts_reset_active for a
+          # board we do not use). -f forces output; the polaris dtb is unaffected.
           make O=out ARCH=arm64 \
             CC=clang-14 \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             LD=ld.lld-14 \
+            DTC_FLAGS="-f" \
             -j"$(nproc)" Image.gz-dtb
           ls -la out/arch/arm64/boot/Image.gz-dtb
           file out/arch/arm64/boot/Image.gz-dtb
