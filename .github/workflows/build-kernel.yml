@@ -27,9 +27,14 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             bc bison build-essential ccache flex git libssl-dev \
             libelf-dev lz4 python3 python3-pip unzip wget xz-utils
-          # aarch64 cross binutils (for CROSS_COMPILE), clang is fetched below
+          # aarch64 cross tools + Clang/LLD (Ubuntu 22.04 clang-14 builds 4.9 fine;
+          # the Android prebuilt clang-r536225 repo does not exist under that name,
+          # and the full googlesource clang repo is far too large to clone)
           sudo apt-get install -y --no-install-recommends \
-            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            clang-14 lld-14 llvm-14
+          clang-14 --version | head -1
+          aarch64-linux-gnu-gcc --version | head -1
 
       - name: Clone LineageOS polaris kernel (4.9, lineage-22.2)
         run: |
@@ -38,16 +43,6 @@ jobs:
           cd kernel
           git rev-parse HEAD > ../kernel-commit.txt
           cat ../kernel-commit.txt
-
-      - name: Fetch Android prebuilt Clang r536225 (clang 19.0.1, matches stock kernel)
-        run: |
-          git clone --depth 1 \
-            https://github.com/LineageOS/android_prebuilts_clang_kernel_linux-x86_clang-r536225.git \
-            clang-r536225 || git clone --depth 1 \
-            https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 \
-            clang-r536225
-          ls clang-r536225/bin/clang
-          clang-r536225/bin/clang --version | head -2
 
       - name: Apply full-Linux config fragment to sdm845-perf_defconfig
         run: |
@@ -64,13 +59,12 @@ jobs:
       - name: Build kernel (Image.gz-dtb)
         run: |
           cd kernel
-          export ARCH=arm64
-          export PATH="$GITHUB_WORKSPACE/clang-r536225/bin:$PATH"
           make O=out ARCH=arm64 \
-            CC=clang \
+            CC=clang-14 \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            LD=ld.lld-14 \
             -j"$(nproc)" Image.gz-dtb
           ls -la out/arch/arm64/boot/Image.gz-dtb
           file out/arch/arm64/boot/Image.gz-dtb

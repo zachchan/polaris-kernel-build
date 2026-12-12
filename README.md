@@ -16,7 +16,7 @@ GitHub Actions 在线编译 polaris 内核，不占用本地机器资源。workf
 
 1. 拉 LineageOS `android_kernel_xiaomi_sdm845`（分支 `lineage-22.2`，4.9 内核）。
 2. 以 `sdm845-perf_defconfig` 为底（手机原内核就是 `-perf` 版），合入 `kernel-config/mix2s-kernel-fulllinux.config` 的 47 项补丁。
-3. 用 Android 预编译 Clang r536225（clang 19.0.1，和原内核同一版本）交叉编译 aarch64 内核。
+3. 用 Ubuntu 22.04 自带的 Clang 14 + LLD 14 交叉编译 aarch64 内核（注：Android 预编译 clang-r536225 的仓库名不对、整库太大，改用 apt 的 clang-14，4.9 内核编得过）。
 4. 产出 `Image.gz-dtb` + 最终 `.config`，上传为 Actions artifact。
 
 ## 补丁内容（47 项，`kernel-config/mix2s-kernel-fulllinux.config`）
