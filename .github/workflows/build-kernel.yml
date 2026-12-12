@@ -1,12 +1,10 @@
 name: Build polaris kernel
 
 # Xiaomi Mi MIX 2S (polaris) custom kernel — LineageOS 4.9.
-# Three variants, one run (matrix), so at least one boots (ac 2026-12-12):
+# Two variants, one run (matrix), so at least one boots (ac 2026-12-12):
 #   docker-full: Docker-only complete fragment (11 hard gaps + recommended).
 #   docker-safe: minimal Docker fragment (11 hard gaps + USER_NS only).
-#   stock-base: stock defconfig untouched, pure rebuild — validates the
-#     build pipeline itself (if even stock rebuild won't boot, the problem
-#     is the build/toolchain, not the config).
+# (stock-base was dropped: stock already boots, no need to test it.)
 # The earlier full-Linux fragment (47 items) made the phone unbootable and
 # is NOT used anymore. Trigger: manual (workflow_dispatch) or push to main.
 # Output: Image.gz-dtb + .config, uploaded as a build artifact.
@@ -27,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [docker-full, docker-safe, stock-base]
+        variant: [docker-full, docker-safe]
     steps:
       - name: Checkout this repo (workflow + config fragment)
         uses: actions/checkout@v4
@@ -64,14 +62,11 @@ jobs:
           case "${{ matrix.variant }}" in
             docker-full) cat ../kernel-config/mix2s-kernel-docker.config >> out/.config ;;
             docker-safe) cat ../kernel-config/mix2s-kernel-docker-safe.config >> out/.config ;;
-            stock-base) ;;  # no fragment: stock defconfig untouched
           esac
           # Resolve dependencies / drop options that do not exist in 4.9
           make ARCH=arm64 O=out olddefconfig
-          # Verify the key Docker options survived (Docker variants only)
-          if [ "${{ matrix.variant }}" != "stock-base" ]; then
-            grep -E "CONFIG_PID_NS=|CONFIG_IPC_NS=|CONFIG_UTS_NS=|CONFIG_VETH=|CONFIG_CGROUP_DEVICE=|CONFIG_OVERLAY_FS=|CONFIG_USER_NS=" out/.config
-          fi
+          # Verify the key Docker options survived
+          grep -E "CONFIG_PID_NS=|CONFIG_IPC_NS=|CONFIG_UTS_NS=|CONFIG_VETH=|CONFIG_CGROUP_DEVICE=|CONFIG_OVERLAY_FS=|CONFIG_USER_NS=" out/.config
           cp out/.config ../final-config.txt
 
       - name: Build kernel (Image.gz-dtb)
