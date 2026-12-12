@@ -1,0 +1,86 @@
+name: Build polaris kernel
+
+# Xiaomi Mi MIX 2S (polaris) custom kernel — LineageOS 4.9 + Docker/full-Linux config.
+# Trigger: manual (workflow_dispatch) or on push to main.
+# Output: Image.gz-dtb + .config, uploaded as a build artifact.
+# The boot.img is assembled later from this Image + the stock boot.img ramdisk
+# (see README.md), then patched with Magisk and flashed via fastboot.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-kernel.yml'
+      - 'kernel-config/**'
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout this repo (workflow + config fragment)
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache flex git libssl-dev \
+            libelf-dev lz4 python3 python3-pip unzip wget xz-utils
+          # aarch64 cross binutils (for CROSS_COMPILE), clang is fetched below
+          sudo apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+
+      - name: Clone LineageOS polaris kernel (4.9, lineage-22.2)
+        run: |
+          git clone --depth 1 --branch lineage-22.2 \
+            https://github.com/LineageOS/android_kernel_xiaomi_sdm845.git kernel
+          cd kernel
+          git rev-parse HEAD > ../kernel-commit.txt
+          cat ../kernel-commit.txt
+
+      - name: Fetch Android prebuilt Clang r536225 (clang 19.0.1, matches stock kernel)
+        run: |
+          git clone --depth 1 \
+            https://github.com/LineageOS/android_prebuilts_clang_kernel_linux-x86_clang-r536225.git \
+            clang-r536225 || git clone --depth 1 \
+            https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 \
+            clang-r536225
+          ls clang-r536225/bin/clang
+          clang-r536225/bin/clang --version | head -2
+
+      - name: Apply full-Linux config fragment to sdm845-perf_defconfig
+        run: |
+          cd kernel
+          # Stock polaris kernel is built from sdm845-perf_defconfig ("-perf" in version string)
+          cp arch/arm64/configs/sdm845-perf_defconfig .config
+          cat ../kernel-config/mix2s-kernel-fulllinux.config >> .config
+          # Resolve dependencies / drop options that do not exist in 4.9
+          make ARCH=arm64 O=out olddefconfig
+          # Verify the key Docker options survived
+          grep -E "CONFIG_PID_NS=|CONFIG_IPC_NS=|CONFIG_UTS_NS=|CONFIG_VETH=|CONFIG_CGROUP_DEVICE=|CONFIG_OVERLAY_FS=|CONFIG_USER_NS=|CONFIG_CGROUP_V2=" out/.config
+          cp out/.config ../final-config.txt
+
+      - name: Build kernel (Image.gz-dtb)
+        run: |
+          cd kernel
+          export ARCH=arm64
+          export PATH="$GITHUB_WORKSPACE/clang-r536225/bin:$PATH"
+          make O=out ARCH=arm64 \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            -j"$(nproc)" Image.gz-dtb
+          ls -la out/arch/arm64/boot/Image.gz-dtb
+          file out/arch/arm64/boot/Image.gz-dtb
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: polaris-kernel-${{ github.run_number }}
+          path: |
+            kernel/out/arch/arm64/boot/Image.gz-dtb
+            final-config.txt
+            kernel-commit.txt
+          retention-days: 30
