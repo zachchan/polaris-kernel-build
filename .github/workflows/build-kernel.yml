@@ -1,9 +1,14 @@
 name: Build polaris kernel
 
-# Xiaomi Mi MIX 2S (polaris) custom kernel — LineageOS 4.9 + Docker-only config.
-# Docker-only: only the Docker fragment (mix2s-kernel-docker.config) is applied.
-# The earlier full-Linux fragment (47 items) made the phone unbootable, so it is
-# NOT used anymore. Trigger: manual (workflow_dispatch) or on push to main.
+# Xiaomi Mi MIX 2S (polaris) custom kernel — LineageOS 4.9.
+# Three variants, one run (matrix), so at least one boots (ac 2026-12-12):
+#   docker-full: Docker-only complete fragment (11 hard gaps + recommended).
+#   docker-safe: minimal Docker fragment (11 hard gaps + USER_NS only).
+#   stock-base: stock defconfig untouched, pure rebuild — validates the
+#     build pipeline itself (if even stock rebuild won't boot, the problem
+#     is the build/toolchain, not the config).
+# The earlier full-Linux fragment (47 items) made the phone unbootable and
+# is NOT used anymore. Trigger: manual (workflow_dispatch) or push to main.
 # Output: Image.gz-dtb + .config, uploaded as a build artifact.
 # The boot.img is assembled later from this Image + the stock boot.img ramdisk
 # (see README.md), then patched with Magisk and flashed via fastboot.
@@ -19,6 +24,10 @@ on:
 jobs:
   build:
     runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [docker-full, docker-safe, stock-base]
     steps:
       - name: Checkout this repo (workflow + config fragment)
         uses: actions/checkout@v4
@@ -46,17 +55,23 @@ jobs:
           git rev-parse HEAD > ../kernel-commit.txt
           cat ../kernel-commit.txt
 
-      - name: Apply Docker-only config fragment to sdm845-perf_defconfig
+      - name: Apply config fragment to sdm845-perf_defconfig
         run: |
           cd kernel
           # Stock polaris kernel is built from sdm845-perf_defconfig ("-perf" in version string).
           # Keep the source tree clean: generate the config inside O=out, then merge the fragment there.
           make ARCH=arm64 O=out sdm845-perf_defconfig
-          cat ../kernel-config/mix2s-kernel-docker.config >> out/.config
+          case "${{ matrix.variant }}" in
+            docker-full) cat ../kernel-config/mix2s-kernel-docker.config >> out/.config ;;
+            docker-safe) cat ../kernel-config/mix2s-kernel-docker-safe.config >> out/.config ;;
+            stock-base) ;;  # no fragment: stock defconfig untouched
+          esac
           # Resolve dependencies / drop options that do not exist in 4.9
           make ARCH=arm64 O=out olddefconfig
-          # Verify the key Docker options survived
-          grep -E "CONFIG_PID_NS=|CONFIG_IPC_NS=|CONFIG_UTS_NS=|CONFIG_VETH=|CONFIG_CGROUP_DEVICE=|CONFIG_OVERLAY_FS=|CONFIG_USER_NS=" out/.config
+          # Verify the key Docker options survived (Docker variants only)
+          if [ "${{ matrix.variant }}" != "stock-base" ]; then
+            grep -E "CONFIG_PID_NS=|CONFIG_IPC_NS=|CONFIG_UTS_NS=|CONFIG_VETH=|CONFIG_CGROUP_DEVICE=|CONFIG_OVERLAY_FS=|CONFIG_USER_NS=" out/.config
+          fi
           cp out/.config ../final-config.txt
 
       - name: Build kernel (Image.gz-dtb)
@@ -79,7 +94,7 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: polaris-kernel-${{ github.run_number }}
+          name: polaris-kernel-${{ matrix.variant }}-${{ github.run_number }}
           path: |
             kernel/out/arch/arm64/boot/Image.gz-dtb
             final-config.txt
