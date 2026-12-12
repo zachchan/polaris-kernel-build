@@ -47,9 +47,10 @@ jobs:
       - name: Apply full-Linux config fragment to sdm845-perf_defconfig
         run: |
           cd kernel
-          # Stock polaris kernel is built from sdm845-perf_defconfig ("-perf" in version string)
-          cp arch/arm64/configs/sdm845-perf_defconfig .config
-          cat ../kernel-config/mix2s-kernel-fulllinux.config >> .config
+          # Stock polaris kernel is built from sdm845-perf_defconfig ("-perf" in version string).
+          # Keep the source tree clean: generate the config inside O=out, then merge the fragment there.
+          make ARCH=arm64 O=out sdm845-perf_defconfig
+          cat ../kernel-config/mix2s-kernel-fulllinux.config >> out/.config
           # Resolve dependencies / drop options that do not exist in 4.9
           make ARCH=arm64 O=out olddefconfig
           # Verify the key Docker options survived
